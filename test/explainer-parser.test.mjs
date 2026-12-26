@@ -549,3 +549,29 @@ test('an ordered list keeps the number it starts from',()=>{
     assert.equal(validateExplainer(JSON.parse(JSON.stringify(invalid))).ok,false,JSON.stringify(change));
   }
 });
+
+test('an indented line continues the list item above it',()=>{
+  const blocksOf=content=>parse(draft(content)).document.panels[0].blocks;
+  const result=parse(draft('1. Stop the worker so that no new jobs start\n   while the `migrate` job runs.\n2. Run the migration.'));
+  const [block,...others]=result.document.panels[0].blocks;
+  assert.deepEqual(others,[]);
+  assert.deepEqual(block.items,['Stop the worker so that no new jobs start\nwhile the `migrate` job runs.','Run the migration.']);
+  const {start,end}=result.sourceMap['/panels/0/blocks/0/items/0'];
+  assert.equal(result.sourceText.slice(start,end),'1. Stop the worker so that no new jobs start\n   while the `migrate` job runs.\n');
+
+  const [numbered]=blocksOf('3) Three\n   more\n4) Four');
+  assert.equal(numbered.start,3);
+  assert.deepEqual(numbered.items,['Three\nmore','Four']);
+
+  const [checklist]=blocksOf('- [ ] Check the deposit\n  terms\n- [ ] Read the meter');
+  assert.equal(checklist.checklist,true);
+  assert.deepEqual(checklist.items,['Check the deposit\nterms','Read the meter']);
+
+  const reasons=parse('# Title\n\nAnswer.\n\n- One deployment\n  to operate\n- Local transactions\n\n## Why?\n\nBecause.');
+  assert.deepEqual(reasons.document.answer.reasons,['One deployment\nto operate','Local transactions']);
+
+  // Only an indented line joins the item, and nested lists are still refused.
+  assert.deepEqual(blocksOf('- One\nA paragraph.').map(block=>block.type),['list','prose']);
+  assert.deepEqual(blocksOf('- One\n\n  A paragraph.').map(block=>block.type),['list','prose']);
+  for(const nested of ['- One\n  more\n  - Nested','- One\n  1. Nested'])assert.equal(parseExplainer(draft(nested)).document,null);
+});

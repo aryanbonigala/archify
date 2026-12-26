@@ -143,7 +143,7 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       const pointer = `/panels/${panelIndex}/blocks/${panel.blocks.length}`;
       panel.blocks.push(block); map(pointer,block,descriptor(at,until));
       const property = {facts:'entries',comparison:'rows',steps:'items',list:'items'}[block.type];
-      if (property) rows.forEach((row,index) => { if (block[property]?.[index] !== undefined) map(`${pointer}/${property}/${index}`,block[property][index],descriptor(row.line,row.line+1)); });
+      if (property) rows.forEach((row,index) => { if (block[property]?.[index] !== undefined) map(`${pointer}/${property}/${index}`,block[property][index],descriptor(row.line,row.end)); });
     }
     function cells(raw, line) {
       const trimmed = raw.trim();
@@ -376,8 +376,11 @@ export function parseExplainer(sourceText, { inputPath, output } = {}) {
       }
       const list=trimmed.match(/^(?:([-*+])|(\d+)[.)])\s+(.+)$/u);
       if(list) {
-        const rows=[];const ordered=Boolean(list[2]);while(cursor<lines.length){const found=lines[cursor].trim().match(/^(?:([-*+])|(\d+)[.)])\s+(.+)$/u);if(!found||Boolean(found[2])!==ordered)break;if(/^\s{2,}/u.test(lines[cursor]))fail(cursor+1,'list','Nested lists are unsupported.','- One flat item');unsupported(found[3],cursor+1,'list');rows.push({cells:[found[3]],line:cursor});cursor++;}
-        if(!panel){if(!reasonsAllowed||ordered||document.answer.reasons)fail(at+1,'answer','Use one flat unordered reason list after the conclusion.','A conclusion.\n\n- First reason\n- Second reason');document.answer.reasons=rows.map(r=>r.cells[0]);map('/answer/reasons',document.answer.reasons,descriptor(at,cursor));rows.forEach((r,i)=>map(`/answer/reasons/${i}`,r.cells[0],descriptor(r.line)));}else{const task=/^\[[ xX]\]\s+/u,tasks=rows.filter(r=>task.test(r.cells[0])).length;if(tasks&&(ordered||tasks<rows.length))fail(at+1,'list','Write every checklist item as "- [ ] item" in one unordered list.','- [ ] Check the deposit terms\n- [ ] Photograph the meter readings');addBlock({type:'list',ordered,...(ordered&&Number(list[2])!==1?{start:Number(list[2])}:{}),...(tasks?{checklist:true}:{}),items:rows.map(r=>tasks?r.cells[0].replace(task,''):r.cells[0])},at,cursor,rows);}continue;
+        const rows=[];const ordered=Boolean(list[2]);while(cursor<lines.length){const found=lines[cursor].trim().match(/^(?:([-*+])|(\d+)[.)])\s+(.+)$/u);if(!found||Boolean(found[2])!==ordered)break;if(/^\s{2,}/u.test(lines[cursor]))fail(cursor+1,'list','Nested lists are unsupported.','- One flat item');unsupported(found[3],cursor+1,'list');const row={cells:[found[3]],line:cursor++};
+          // An indented line that starts no block of its own continues the item above it.
+          while(cursor<lines.length&&/^(?:\s{2,}|\t)\S/u.test(lines[cursor])&&!/^(?:#{1,2}\s|@|\||[-*+]\s|\d+[.)]\s|```|~~~)/u.test(lines[cursor].trim())){unsupported(lines[cursor],cursor+1,'list');row.cells[0]+=`\n${lines[cursor].trim()}`;cursor++;}
+          row.end=cursor;rows.push(row);}
+        if(!panel){if(!reasonsAllowed||ordered||document.answer.reasons)fail(at+1,'answer','Use one flat unordered reason list after the conclusion.','A conclusion.\n\n- First reason\n- Second reason');document.answer.reasons=rows.map(r=>r.cells[0]);map('/answer/reasons',document.answer.reasons,descriptor(at,cursor));rows.forEach((r,i)=>map(`/answer/reasons/${i}`,r.cells[0],descriptor(r.line,r.end)));}else{const task=/^\[[ xX]\]\s+/u,tasks=rows.filter(r=>task.test(r.cells[0])).length;if(tasks&&(ordered||tasks<rows.length))fail(at+1,'list','Write every checklist item as "- [ ] item" in one unordered list.','- [ ] Check the deposit terms\n- [ ] Photograph the meter readings');addBlock({type:'list',ordered,...(ordered&&Number(list[2])!==1?{start:Number(list[2])}:{}),...(tasks?{checklist:true}:{}),items:rows.map(r=>tasks?r.cells[0].replace(task,''):r.cells[0])},at,cursor,rows);}continue;
       }
       const chunks=[];while(cursor<lines.length&&lines[cursor].trim()&&!/^(?:#{1,2}\s|@|\||[-*+]\s|\d+[.)]\s|```|~~~)/u.test(lines[cursor].trim())){unsupported(lines[cursor],cursor+1,'prose');chunks.push(lines[cursor].trim());cursor++;}
       if(cursor===at){unsupported(trimmed,at+1,'prose');cursor++;continue;}
